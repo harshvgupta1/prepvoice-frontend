@@ -128,9 +128,7 @@ export async function initiatePrepVoiceCheckout({
   const options: Record<string, unknown> = {
     key: orderData.keyId,
     amount: orderData.amount,
-    currency: orderData.currency || "INR",
-    display_currency: orderData.displayCurrency || "USD",
-    ...(orderData.displayAmount ? { display_amount: orderData.displayAmount } : {}),
+    currency: orderData.currency || "USD",
     name: "PrepVoice Pro Studio",
     description:
       orderData.label ||
