@@ -100,7 +100,6 @@ export function UpgradeModal({
       },
       onDismiss: () => {
         setProcessing(false);
-        setErrorMessage("Checkout closed before payment completed. Your plan was not changed.");
       },
     });
   };
