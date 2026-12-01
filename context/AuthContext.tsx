@@ -9,8 +9,13 @@ interface AuthContextType {
   user: User | null;
   loading: boolean;
   loginWithGoogleCredential: (credential: string) => Promise<boolean>;
-  loginWithEmail: (email: string, name?: string, password?: string) => Promise<boolean>;
-  registerWithEmail: (email: string, name?: string, password?: string) => Promise<boolean>;
+  loginWithEmail: (email: string, name?: string, password?: string) => Promise<{ ok: boolean; error?: string }>;
+  registerWithEmail: (
+    email: string,
+    name?: string,
+    password?: string,
+    confirmPassword?: string
+  ) => Promise<{ ok: boolean; error?: string }>;
   logout: () => void;
   setUserState: (next: User | null, token?: string | null) => void;
   upgradeToPro: () => Promise<void>;
@@ -122,7 +127,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     email: string,
     name?: string,
     password?: string
-  ): Promise<boolean> => {
+  ): Promise<{ ok: boolean; error?: string }> => {
     const cleanEmail = email.trim().toLowerCase();
     try {
       const res = await apiRequest<{ token: string; user: User }>("/auth/login", {
@@ -130,32 +135,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ email: cleanEmail, password: password || undefined }),
       });
       persistUser(res.user, res.token);
-      return true;
-    } catch {
-      const cleanName =
-        name?.trim() ||
-        cleanEmail
-          .split("@")[0]
-          .replace(/[._-]/g, " ")
-          .replace(/\b\w/g, (c) => c.toUpperCase());
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Sign in failed.";
+      // Only fall back to local cache if backend network request itself failed
+      if (msg.includes("Failed to fetch") || msg.includes("aborted")) {
+        const cleanName =
+          name?.trim() ||
+          cleanEmail
+            .split("@")[0]
+            .replace(/[._-]/g, " ")
+            .replace(/\b\w/g, (c) => c.toUpperCase());
 
-      persistUser({
-        id: `usr-${Date.now()}`,
-        name: cleanName,
-        email: cleanEmail,
-        plan: "free",
-        freeSessionsUsed: 0,
-        freeSessionsLimit: 2,
-      });
-      return true;
+        persistUser({
+          id: `usr-${Date.now()}`,
+          name: cleanName,
+          email: cleanEmail,
+          plan: "free",
+          freeSessionsUsed: 0,
+          freeSessionsLimit: 2,
+        });
+        return { ok: true };
+      }
+      return { ok: false, error: msg };
     }
   };
 
   const registerWithEmail = async (
     email: string,
     name?: string,
-    password?: string
-  ): Promise<boolean> => {
+    password?: string,
+    confirmPassword?: string
+  ): Promise<{ ok: boolean; error?: string }> => {
     const cleanEmail = email.trim().toLowerCase();
     try {
       const res = await apiRequest<{ token: string; user: User }>("/auth/register", {
@@ -164,12 +175,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           email: cleanEmail,
           name: name?.trim() || undefined,
           password: password || undefined,
+          confirmPassword: confirmPassword || undefined,
         }),
       });
       persistUser(res.user, res.token);
-      return true;
-    } catch {
-      return loginWithEmail(cleanEmail, name, password);
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Registration failed.";
+      if (msg.includes("Failed to fetch") || msg.includes("aborted")) {
+        return loginWithEmail(cleanEmail, name, password);
+      }
+      return { ok: false, error: msg };
     }
   };
 

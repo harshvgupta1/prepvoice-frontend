@@ -59,9 +59,13 @@ function LoginForm() {
     if (!email.trim()) return;
     setLoading(true);
     setError(null);
-    await loginWithEmail(email, undefined, password || undefined);
+    const result = await loginWithEmail(email, undefined, password || undefined);
     setLoading(false);
-    router.push(redirect);
+    if (result.ok) {
+      router.push(redirect);
+    } else {
+      setError(result.error || "Invalid email or password.");
+    }
   };
 
   return (
