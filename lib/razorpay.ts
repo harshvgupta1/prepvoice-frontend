@@ -88,7 +88,7 @@ interface VerifyPaymentResponse {
  */
 export async function initiatePrepVoiceCheckout({
   plan,
-  currency = "INR",
+  currency = "USD",
   user,
   onSuccess,
   onError,

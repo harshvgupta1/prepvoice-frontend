@@ -14,7 +14,6 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-import { apiRequest } from "@/lib/api";
 import { initiatePrepVoiceCheckout } from "@/lib/razorpay";
 
 interface UpgradeModalProps {
@@ -39,7 +38,6 @@ export function UpgradeModal({
     setPrevDefaultCycle(defaultCycle);
     setCycle(defaultCycle);
   }
-  const [exchangeRate, setExchangeRate] = useState<number>(86.2);
   const [processing, setProcessing] = useState(false);
   const [success, setSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -48,14 +46,7 @@ export function UpgradeModal({
     if (!isOpen) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    let active = true;
-    apiRequest<{ rate: number }>("/billing/exchange-rate")
-      .then((res) => {
-        if (active && res?.rate) setExchangeRate(Number(res.rate));
-      })
-      .catch(() => {});
     return () => {
-      active = false;
       document.body.style.overflow = prevOverflow;
     };
   }, [isOpen]);
@@ -63,13 +54,12 @@ export function UpgradeModal({
   if (!isOpen || !isClient) return null;
 
   const usdBase = cycle === "monthly" ? 19 : 144;
-  const inrBase = Math.round(usdBase * exchangeRate);
-  const inrGst = Math.round(inrBase * GST_RATE);
-  const inrTotal = inrBase + inrGst;
+  const usdGst = +(usdBase * GST_RATE).toFixed(2);
+  const usdTotal = +(usdBase + usdGst).toFixed(2);
 
-  const baseDisplay = `₹${inrBase.toLocaleString("en-IN")}`;
-  const gstDisplay = `₹${inrGst.toLocaleString("en-IN")}`;
-  const totalDisplay = `₹${inrTotal.toLocaleString("en-IN")}`;
+  const baseDisplay = `$${usdBase.toFixed(2)}`;
+  const gstDisplay = `$${usdGst.toFixed(2)}`;
+  const totalDisplay = `$${usdTotal.toFixed(2)}`;
 
   const handleCheckout = async () => {
     if (!user) {
@@ -82,7 +72,7 @@ export function UpgradeModal({
 
     await initiatePrepVoiceCheckout({
       plan: cycle,
-      currency: "INR",
+      currency: "USD",
       user,
       onSuccess: async (updatedUser) => {
         setUserState(updatedUser);
@@ -173,8 +163,8 @@ export function UpgradeModal({
                 {cycle === "monthly" ? "/ month" : "/ year"} (incl. 18% GST)
               </span>
             </div>
-            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300 shrink-0">
-              Live Rate ₹{exchangeRate}/$
+            <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-[10px] font-bold text-sky-300 shrink-0">
+              Razorpay Secured
             </span>
           </div>
 
