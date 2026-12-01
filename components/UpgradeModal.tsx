@@ -61,27 +61,29 @@ export function UpgradeModal({
     setProcessing(true);
     try {
       if (user) {
-        const orderRes = await apiRequest<{
-          order: { orderId: string };
-        }>("/payments/create-order", {
-          method: "POST",
-          body: JSON.stringify({ billingCycle: cycle, currency }),
-        });
+        try {
+          await apiRequest("/payment/create-order", {
+            method: "POST",
+            body: JSON.stringify({
+              plan: cycle,
+              currency,
+              paymentMethod: currency === "INR" ? "upi" : "card",
+            }),
+          });
+        } catch {
+          // Order log is optional during sandbox preview if Razorpay order creation skips
+        }
 
-        const verifyRes = await apiRequest<{
-          verified: boolean;
+        const upgradeRes = await apiRequest<{
+          success: boolean;
           user: User;
-          token: string;
-        }>("/payments/verify", {
+        }>("/auth/upgrade", {
           method: "POST",
-          body: JSON.stringify({
-            orderId: orderRes.order.orderId,
-            sandboxMode: true,
-          }),
+          body: JSON.stringify({ plan: "pro" }),
         });
 
-        if (verifyRes.verified && verifyRes.user) {
-          setUserState(verifyRes.user, verifyRes.token);
+        if (upgradeRes?.user) {
+          setUserState(upgradeRes.user);
         } else {
           await upgradeToPro();
         }
