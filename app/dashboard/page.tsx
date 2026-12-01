@@ -17,6 +17,7 @@ import {
   Crown,
 } from "lucide-react";
 import { deleteStoredSession, getStoredSessions } from "@/lib/storage";
+import { apiRequest } from "@/lib/api";
 import {
   companyStyleLabel,
   formatDurationClock,
@@ -34,18 +35,36 @@ export default function DashboardPage() {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setSessions(getStoredSessions());
-      setMounted(true);
+    let active = true;
+    const timer = setTimeout(async () => {
+      const local = getStoredSessions();
+      if (active) {
+        setSessions(local);
+        setMounted(true);
+      }
+      try {
+        const remote = await apiRequest<{ sessions: InterviewSession[] }>("/interviews");
+        if (active && Array.isArray(remote.sessions) && remote.sessions.length > 0) {
+          setSessions(remote.sessions);
+        }
+      } catch {
+        // Offline fallback cleanly keeps localStorage sessions
+      }
     }, 0);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, []);
 
-  const handleDelete = (id: string, e: React.MouseEvent) => {
+  const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const updated = deleteStoredSession(id);
     setSessions(updated);
+    try {
+      await apiRequest(`/interviews/${id}`, { method: "DELETE" });
+    } catch {}
   };
 
   const avgScore =

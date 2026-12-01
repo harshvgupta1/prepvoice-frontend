@@ -33,8 +33,9 @@ import {
   SAMPLE_SPOKEN_ANSWERS,
 } from "@/lib/starAnalyzer";
 import { getActiveConfig, saveCompletedSession } from "@/lib/storage";
+import { apiRequest, WS_INTERVIEW_URL } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
-import { InterviewConfig, InterviewTurn } from "@/types";
+import { AnswerEvaluation, InterviewConfig, InterviewTurn } from "@/types";
 
 interface SpeechRecognitionAlternativeLike {
   transcript: string;
@@ -91,6 +92,7 @@ export default function LiveInterviewPage() {
   const [answerSeconds, setAnswerSeconds] = useState(0);
   const [thinkingLatency, setThinkingLatency] = useState<number>(1.5);
   const [sessionStartIso, setSessionStartIso] = useState<string>("");
+  const [wsConnected, setWsConnected] = useState(false);
 
   // Refs for cleanup & audio timing
   const phaseStartedAtRef = useRef<number>(0);
@@ -102,6 +104,8 @@ export default function LiveInterviewPage() {
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const simIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const micActiveRef = useRef<boolean>(false);
+  const wsRef = useRef<WebSocket | null>(null);
+  const wsEvalResolverRef = useRef<((evalData: AnswerEvaluation) => void) | null>(null);
 
   useEffect(() => {
     micActiveRef.current = micActive;
@@ -118,6 +122,52 @@ export default function LiveInterviewPage() {
     }, 0);
     return () => clearTimeout(timer);
   }, []);
+
+  // Connect WebSocket real-time interview channel
+  useEffect(() => {
+    if (!config) return;
+    let closedByCleanup = false;
+    try {
+      const ws = new WebSocket(WS_INTERVIEW_URL);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (closedByCleanup) return;
+        setWsConnected(true);
+        ws.send(JSON.stringify({ type: "session.start", config }));
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === "session.ready" && Array.isArray(msg.questions) && msg.questions.length > 0) {
+            setQuestions(msg.questions);
+            setCurrentQuestion((prev) => prev || msg.questions[0]);
+          } else if (msg.type === "turn.evaluated" && msg.evaluation) {
+            if (wsEvalResolverRef.current) {
+              wsEvalResolverRef.current(msg.evaluation);
+              wsEvalResolverRef.current = null;
+            }
+          }
+        } catch {}
+      };
+
+      ws.onclose = () => {
+        if (!closedByCleanup) setWsConnected(false);
+      };
+      ws.onerror = () => {
+        if (!closedByCleanup) setWsConnected(false);
+      };
+    } catch {}
+
+    return () => {
+      closedByCleanup = true;
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, [config]);
 
   // Global & answer clocks
   useEffect(() => {
@@ -313,6 +363,9 @@ export default function LiveInterviewPage() {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "session.barge_in" }));
+    }
     enterUserListening(true);
   };
 
@@ -356,7 +409,7 @@ export default function LiveInterviewPage() {
   };
 
   const finishAndRedirect = useCallback(
-    (finalTurns: InterviewTurn[]) => {
+    async (finalTurns: InterviewTurn[]) => {
       if (!config) return;
       stopAudioCapture();
       stopSimulation();
@@ -386,7 +439,7 @@ export default function LiveInterviewPage() {
               },
             ];
 
-      const sessionId = `sess-${Date.now()}`;
+      let sessionId = `sess-${Date.now()}`;
       const summary = buildSessionSummary({
         id: sessionId,
         config,
@@ -395,6 +448,17 @@ export default function LiveInterviewPage() {
         completedAt: new Date().toISOString(),
         totalDurationSeconds: Math.max(45, sessionSeconds),
       });
+
+      try {
+        const res = await apiRequest<{ session: { id: string } }>("/interviews", {
+          method: "POST",
+          body: JSON.stringify(summary),
+        });
+        if (res.session?.id) {
+          sessionId = res.session.id;
+          summary.id = sessionId;
+        }
+      } catch {}
 
       saveCompletedSession(summary);
       incrementSessionUsage();
@@ -412,7 +476,7 @@ export default function LiveInterviewPage() {
     ]
   );
 
-  const handleSubmitTurn = () => {
+  const handleSubmitTurn = async () => {
     if (!config) return;
     const combined = `${finalTranscript} ${interimTranscript}`.trim();
     if (!combined) return;
@@ -422,14 +486,70 @@ export default function LiveInterviewPage() {
     setPhase("analyzing");
 
     const elapsed = Math.max(8, answerSeconds || Math.round(combined.split(/\s+/).length / 2.3));
-    const evaluation = evaluateAnswer({
-      question: currentQuestion,
-      answer: combined,
-      durationSeconds: elapsed,
-      latencySeconds: thinkingLatency,
-      config,
-      isFollowUp: isFollowUpTurn,
-    });
+
+    const evaluateRemotely = async (): Promise<AnswerEvaluation> => {
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        return new Promise<AnswerEvaluation>((resolve) => {
+          const fallbackTimer = setTimeout(() => {
+            wsEvalResolverRef.current = null;
+            resolve(
+              evaluateAnswer({
+                question: currentQuestion,
+                answer: combined,
+                durationSeconds: elapsed,
+                latencySeconds: thinkingLatency,
+                config,
+                isFollowUp: isFollowUpTurn,
+              })
+            );
+          }, 2200);
+
+          wsEvalResolverRef.current = (remoteEval) => {
+            clearTimeout(fallbackTimer);
+            resolve(remoteEval);
+          };
+
+          wsRef.current?.send(
+            JSON.stringify({
+              type: "turn.submit",
+              questionIndex: primaryIdx,
+              isFollowUp: isFollowUpTurn,
+              question: currentQuestion,
+              answer: combined,
+              durationSeconds: elapsed,
+              latencySeconds: thinkingLatency,
+              config,
+            })
+          );
+        });
+      }
+
+      try {
+        const restRes = await apiRequest<{ evaluation: AnswerEvaluation }>("/interviews/evaluate", {
+          method: "POST",
+          body: JSON.stringify({
+            question: currentQuestion,
+            answer: combined,
+            durationSeconds: elapsed,
+            latencySeconds: thinkingLatency,
+            isFollowUp: isFollowUpTurn,
+            config,
+          }),
+        });
+        if (restRes?.evaluation) return restRes.evaluation;
+      } catch {}
+
+      return evaluateAnswer({
+        question: currentQuestion,
+        answer: combined,
+        durationSeconds: elapsed,
+        latencySeconds: thinkingLatency,
+        config,
+        isFollowUp: isFollowUpTurn,
+      });
+    };
+
+    const evaluation = await evaluateRemotely();
 
     const newTurn: InterviewTurn = {
       id: `turn-${Date.now()}`,
@@ -466,7 +586,7 @@ export default function LiveInterviewPage() {
       } else {
         finishAndRedirect(nextTurns);
       }
-    }, 750);
+    }, 500);
   };
 
   // Live metrics calculation for HUD
@@ -521,6 +641,21 @@ export default function LiveInterviewPage() {
         </div>
 
         <div className="flex items-center gap-3">
+          <div
+            className={`hidden md:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold border ${
+              wsConnected
+                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                : "border-white/10 bg-white/[0.03] text-zinc-400"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                wsConnected ? "bg-emerald-400 animate-pulse" : "bg-zinc-500"
+              }`}
+            />
+            <span>{wsConnected ? "WS Live" : "Local Engine"}</span>
+          </div>
+
           <div className="rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-xs font-mono font-bold text-zinc-200 flex items-center gap-1.5">
             <Clock className="h-3.5 w-3.5 text-sky-400" />
             <span>{formatDurationClock(sessionSeconds)}</span>

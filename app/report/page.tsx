@@ -21,6 +21,7 @@ import {
 import { RadialScoreGauge } from "@/components/RadialScoreGauge";
 import { TranscriptHighlight } from "@/components/TranscriptHighlight";
 import { getSessionById, getStoredSessions } from "@/lib/storage";
+import { apiRequest } from "@/lib/api";
 import {
   companyStyleLabel,
   DEMO_SESSIONS,
@@ -37,18 +38,38 @@ function ReportContent() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
+    let active = true;
+    const timer = setTimeout(async () => {
       if (idParam) {
+        try {
+          const remote = await apiRequest<{ session: InterviewSession }>(`/interviews/${idParam}`);
+          if (active && remote.session) {
+            setSession(remote.session);
+            return;
+          }
+        } catch {}
+
         const found = getSessionById(idParam);
-        if (found) {
+        if (active && found) {
           setSession(found);
           return;
         }
       }
+      try {
+        const listRes = await apiRequest<{ sessions: InterviewSession[] }>("/interviews");
+        if (active && Array.isArray(listRes.sessions) && listRes.sessions.length > 0) {
+          setSession(listRes.sessions[0]);
+          return;
+        }
+      } catch {}
+
       const all = getStoredSessions();
-      setSession(all[0] || DEMO_SESSIONS[0]);
+      if (active) setSession(all[0] || DEMO_SESSIONS[0]);
     }, 0);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [idParam]);
 
   const handleCopy = (text: string, id: string) => {

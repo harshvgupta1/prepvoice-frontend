@@ -10,7 +10,7 @@ function SignupForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirect = searchParams.get("redirect") || "/setup";
-  const { user, loginWithEmail, loginWithDemoAccount } = useAuth();
+  const { user, registerWithEmail, loginWithDemoAccount } = useAuth();
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -27,7 +27,7 @@ function SignupForm() {
     e.preventDefault();
     if (!email.trim()) return;
     setLoading(true);
-    await loginWithEmail(email, name);
+    await registerWithEmail(email, name, password || undefined);
     setLoading(false);
     router.push(redirect);
   };

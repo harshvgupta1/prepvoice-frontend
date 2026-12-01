@@ -26,7 +26,7 @@ function LoginForm() {
     e.preventDefault();
     if (!email.trim()) return;
     setLoading(true);
-    await loginWithEmail(email);
+    await loginWithEmail(email, undefined, password || undefined);
     setLoading(false);
     router.push(redirect);
   };

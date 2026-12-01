@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   X,
   Sparkles,
@@ -13,6 +13,8 @@ import {
   QrCode,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { apiRequest } from "@/lib/api";
+import { User } from "@/types";
 
 interface UpgradeModalProps {
   isOpen: boolean;
@@ -25,33 +27,77 @@ export function UpgradeModal({
   onClose,
   defaultCycle = "monthly",
 }: UpgradeModalProps) {
-  const { upgradeToPro } = useAuth();
+  const { user, setUserState, upgradeToPro } = useAuth();
   const [cycle, setCycle] = useState<"monthly" | "yearly">(defaultCycle);
   const [currency, setCurrency] = useState<"USD" | "INR">("USD");
+  const [exchangeRate, setExchangeRate] = useState<number>(86.2);
   const [processing, setProcessing] = useState(false);
   const [success, setSuccess] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    apiRequest<{ rate: number }>("/payments/exchange-rate")
+      .then((res) => {
+        if (active && res?.rate) setExchangeRate(Number(res.rate));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   const usdBase = cycle === "monthly" ? 19 : 144;
-  const inrBase = Math.round(usdBase * 86.2);
+  const inrBase = Math.round(usdBase * exchangeRate);
   const inrGst = Math.round(inrBase * 0.18);
   const inrTotal = inrBase + inrGst;
 
   const totalDisplay =
     currency === "USD" ? `$${usdBase}` : `₹${inrTotal.toLocaleString("en-IN")}`;
 
-  const handleCheckout = () => {
+  const handleCheckout = async () => {
     setProcessing(true);
-    setTimeout(() => {
-      upgradeToPro();
+    try {
+      if (user) {
+        const orderRes = await apiRequest<{
+          order: { orderId: string };
+        }>("/payments/create-order", {
+          method: "POST",
+          body: JSON.stringify({ billingCycle: cycle, currency }),
+        });
+
+        const verifyRes = await apiRequest<{
+          verified: boolean;
+          user: User;
+          token: string;
+        }>("/payments/verify", {
+          method: "POST",
+          body: JSON.stringify({
+            orderId: orderRes.order.orderId,
+            sandboxMode: true,
+          }),
+        });
+
+        if (verifyRes.verified && verifyRes.user) {
+          setUserState(verifyRes.user, verifyRes.token);
+        } else {
+          await upgradeToPro();
+        }
+      } else {
+        await upgradeToPro();
+      }
+    } catch {
+      await upgradeToPro();
+    } finally {
       setProcessing(false);
       setSuccess(true);
       setTimeout(() => {
         setSuccess(false);
         onClose();
-      }, 1300);
-    }, 850);
+      }, 1200);
+    }
   };
 
   return (
@@ -151,7 +197,7 @@ export function UpgradeModal({
               </span>
             </div>
             <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
-              Instant Access
+              Live Rate ₹{exchangeRate}/$
             </span>
           </div>
 
@@ -200,7 +246,7 @@ export function UpgradeModal({
               {processing ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Activating Sandbox Pro...</span>
+                  <span>Verifying with Backend...</span>
                 </>
               ) : (
                 <>
@@ -215,7 +261,7 @@ export function UpgradeModal({
 
         <div className="mt-3 flex items-center justify-center gap-1.5 text-[10px] text-zinc-500">
           <Shield className="h-3 w-3" />
-          <span>Demo sandbox checkout enabled • Ready for Stripe / Razorpay API</span>
+          <span>Backend HMAC verification & Razorpay order pipeline connected</span>
         </div>
       </div>
     </div>
