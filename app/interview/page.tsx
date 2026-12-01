@@ -33,8 +33,9 @@ import {
   SAMPLE_SPOKEN_ANSWERS,
 } from "@/lib/starAnalyzer";
 import { getActiveConfig, saveCompletedSession } from "@/lib/storage";
-import { apiRequest, WS_INTERVIEW_URL } from "@/lib/api";
+import { apiRequest, getAuthToken, WS_INTERVIEW_URL } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { FeatureGate } from "@/components/FeatureGate";
 import { AnswerEvaluation, InterviewConfig, InterviewTurn } from "@/types";
 
 interface SpeechRecognitionAlternativeLike {
@@ -64,9 +65,9 @@ interface SpeechRecognitionInstance {
 
 type StudioPhase = "ready" | "ai-speaking" | "user-listening" | "analyzing";
 
-export default function LiveInterviewPage() {
+function LiveInterviewContent() {
   const router = useRouter();
-  const { incrementSessionUsage } = useAuth();
+  const { user, refreshUser, incrementSessionUsage } = useAuth();
 
   const [config, setConfig] = useState<InterviewConfig | null>(null);
   const [questions, setQuestions] = useState<string[]>([]);
@@ -123,12 +124,15 @@ export default function LiveInterviewPage() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Connect WebSocket real-time interview channel
+  // Connect WebSocket real-time interview channel with 24-hr JWT auth
   useEffect(() => {
-    if (!config) return;
+    if (!config || !user) return;
+    const token = getAuthToken();
+    if (!token) return;
+
     let closedByCleanup = false;
     try {
-      const ws = new WebSocket(WS_INTERVIEW_URL);
+      const ws = new WebSocket(`${WS_INTERVIEW_URL}?token=${encodeURIComponent(token)}`);
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -148,6 +152,10 @@ export default function LiveInterviewPage() {
               wsEvalResolverRef.current(msg.evaluation);
               wsEvalResolverRef.current = null;
             }
+          } else if (msg.type === "quota.exceeded") {
+            refreshUser();
+          } else if (msg.type === "auth.error" && msg.sessionExpired) {
+            window.dispatchEvent(new CustomEvent("session-expired"));
           }
         } catch {}
       };
@@ -167,7 +175,7 @@ export default function LiveInterviewPage() {
         wsRef.current = null;
       }
     };
-  }, [config]);
+  }, [config, user, refreshUser]);
 
   // Global & answer clocks
   useEffect(() => {
@@ -449,6 +457,7 @@ export default function LiveInterviewPage() {
         totalDurationSeconds: Math.max(45, sessionSeconds),
       });
 
+      let savedRemotely = false;
       try {
         const res = await apiRequest<{ session: { id: string } }>("/interviews", {
           method: "POST",
@@ -457,17 +466,23 @@ export default function LiveInterviewPage() {
         if (res.session?.id) {
           sessionId = res.session.id;
           summary.id = sessionId;
+          savedRemotely = true;
         }
       } catch {}
 
       saveCompletedSession(summary);
-      incrementSessionUsage();
+      if (savedRemotely) {
+        await refreshUser();
+      } else {
+        incrementSessionUsage();
+      }
       router.push(`/report?id=${sessionId}`);
     },
     [
       config,
       currentQuestion,
       incrementSessionUsage,
+      refreshUser,
       router,
       sessionSeconds,
       sessionStartIso,
@@ -951,5 +966,13 @@ export default function LiveInterviewPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function LiveInterviewPage() {
+  return (
+    <FeatureGate featureName="Voice Interview Room" redirectPath="/interview" requireQuota>
+      <LiveInterviewContent />
+    </FeatureGate>
   );
 }

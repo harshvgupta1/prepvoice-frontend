@@ -20,6 +20,7 @@ import {
 import { CompanyStyle, DifficultyLevel, InterviewConfig, RoundType } from "@/types";
 import { saveActiveConfig, getActiveConfig } from "@/lib/storage";
 import { extractKeywordsFromJD } from "@/lib/starAnalyzer";
+import { FeatureGate } from "@/components/FeatureGate";
 
 const ROLE_PRESETS = [
   "Senior Full Stack Engineer",
@@ -541,8 +542,10 @@ function SetupContent() {
 
 export default function SetupPage() {
   return (
-    <Suspense fallback={<div className="p-12 text-center text-sm text-zinc-400">Loading Interview Setup...</div>}>
-      <SetupContent />
-    </Suspense>
+    <FeatureGate featureName="Interview Studio Setup" redirectPath="/setup" requireQuota>
+      <Suspense fallback={<div className="p-12 text-center text-sm text-zinc-400">Loading Interview Setup...</div>}>
+        <SetupContent />
+      </Suspense>
+    </FeatureGate>
   );
 }

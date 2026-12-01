@@ -95,7 +95,7 @@ function SignupForm() {
           Create Your PrepVoice Account
         </h1>
         <p className="mt-1 text-xs text-zinc-400">
-          Claim free express voice mock interviews & acoustic STAR scorecards.
+          Claim 3 free monthly uses for AI voice interviews &amp; STAR scorecards.
         </p>
       </div>
 

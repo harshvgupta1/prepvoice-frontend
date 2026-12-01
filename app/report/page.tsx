@@ -29,6 +29,7 @@ import {
   roundTypeLabel,
 } from "@/lib/starAnalyzer";
 import { InterviewSession } from "@/types";
+import { FeatureGate } from "@/components/FeatureGate";
 
 function ReportContent() {
   const searchParams = useSearchParams();
@@ -379,8 +380,10 @@ function ReportContent() {
 
 export default function ReportPage() {
   return (
-    <Suspense fallback={<div className="p-16 text-center text-sm text-zinc-400">Loading Scorecard...</div>}>
-      <ReportContent />
-    </Suspense>
+    <FeatureGate featureName="Interview Scorecards" redirectPath="/report">
+      <Suspense fallback={<div className="p-16 text-center text-sm text-zinc-400">Loading Scorecard...</div>}>
+        <ReportContent />
+      </Suspense>
+    </FeatureGate>
   );
 }

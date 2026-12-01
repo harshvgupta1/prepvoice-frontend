@@ -88,5 +88,6 @@ export interface User {
   plan: "free" | "pro";
   freeSessionsUsed: number;
   freeSessionsLimit: number;
+  freeMonthlyRemaining?: number;
   proExpiresAt?: string;
 }

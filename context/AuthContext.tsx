@@ -18,6 +18,7 @@ interface AuthContextType {
   ) => Promise<{ ok: boolean; error?: string }>;
   logout: () => void;
   setUserState: (next: User | null, token?: string | null) => void;
+  refreshUser: () => Promise<void>;
   upgradeToPro: () => Promise<void>;
   incrementSessionUsage: () => void;
 }
@@ -182,7 +183,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           email: cleanEmail,
           plan: "free",
           freeSessionsUsed: 0,
-          freeSessionsLimit: 2,
+          freeSessionsLimit: 3,
+          freeMonthlyRemaining: 3,
         });
         return { ok: true };
       }
@@ -222,6 +224,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     persistUser(null);
   };
 
+  const refreshUser = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ user: User }>("/auth/me");
+      if (res?.user) {
+        setUser(res.user);
+        localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(res.user));
+      }
+    } catch {}
+  }, []);
+
   const upgradeToPro = async () => {
     const base: User = user || {
       id: `usr-${Date.now()}`,
@@ -230,6 +242,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       plan: "pro",
       freeSessionsUsed: 0,
       freeSessionsLimit: 999,
+      freeMonthlyRemaining: 999,
     };
     persistUser({
       ...base,
@@ -240,9 +253,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const incrementSessionUsage = () => {
     if (!user || user.plan === "pro") return;
+    const nextUsed = (user.freeSessionsUsed || 0) + 1;
+    const limit = user.freeSessionsLimit || 3;
     persistUser({
       ...user,
-      freeSessionsUsed: user.freeSessionsUsed + 1,
+      freeSessionsUsed: nextUsed,
+      freeMonthlyRemaining: Math.max(0, limit - nextUsed),
     });
   };
 
@@ -256,6 +272,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         registerWithEmail,
         logout,
         setUserState: persistUser,
+        refreshUser,
         upgradeToPro,
         incrementSessionUsage,
       }}

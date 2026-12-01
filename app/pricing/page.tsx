@@ -79,7 +79,11 @@ export default function PricingPage() {
             <ul className="mt-8 space-y-3.5 text-xs text-zinc-300">
               <li className="flex items-center gap-3">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>2 Express 5-Minute Voice Mock Calls</span>
+                <span><strong className="text-white">3 Free Uses / Month</strong> (Sign in required)</span>
+              </li>
+              <li className="flex items-center gap-3">
+                <Check className="h-4 w-4 text-emerald-400 shrink-0" />
+                <span>Resets automatically every month</span>
               </li>
               <li className="flex items-center gap-3">
                 <Check className="h-4 w-4 text-emerald-400 shrink-0" />
@@ -102,11 +106,11 @@ export default function PricingPage() {
 
           <div className="mt-8">
             <Link
-              href="/setup"
+              href={user ? "/setup" : "/login?redirect=/setup"}
               className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] py-3 text-xs font-bold text-white hover:bg-white/[0.1] transition-all"
             >
               <Mic className="h-4 w-4" />
-              <span>Start Free Express Call</span>
+              <span>{user ? "Start Free Monthly Call" : "Sign In for 3 Free Uses / Month"}</span>
             </Link>
           </div>
         </div>

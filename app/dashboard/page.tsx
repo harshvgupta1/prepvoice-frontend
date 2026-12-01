@@ -26,8 +26,9 @@ import {
 } from "@/lib/starAnalyzer";
 import { useAuth } from "@/context/AuthContext";
 import { InterviewSession, RoundType } from "@/types";
+import { FeatureGate } from "@/components/FeatureGate";
 
-export default function DashboardPage() {
+function DashboardContent() {
   const { user } = useAuth();
   const [sessions, setSessions] = useState<InterviewSession[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -377,5 +378,13 @@ export default function DashboardPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <FeatureGate featureName="Analytics Dashboard" redirectPath="/dashboard">
+      <DashboardContent />
+    </FeatureGate>
   );
 }
