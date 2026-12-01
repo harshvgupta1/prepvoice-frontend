@@ -60,7 +60,7 @@ export function loadRazorpayScript(): Promise<boolean> {
 
 interface InitiatePrepVoiceCheckoutParams {
   plan: "monthly" | "yearly";
-  currency: "USD" | "INR";
+  currency?: "USD" | "INR";
   user: User;
   onSuccess: (updatedUser: User) => void;
   onError: (message: string) => void;
@@ -88,7 +88,7 @@ interface VerifyPaymentResponse {
  */
 export async function initiatePrepVoiceCheckout({
   plan,
-  currency,
+  currency = "INR",
   user,
   onSuccess,
   onError,
@@ -100,7 +100,7 @@ export async function initiatePrepVoiceCheckout({
     return;
   }
 
-  const paymentMethod = currency === "INR" ? "upi" : "card";
+  const paymentMethod = "auto";
 
   let orderData: CreateOrderResponse;
   try {

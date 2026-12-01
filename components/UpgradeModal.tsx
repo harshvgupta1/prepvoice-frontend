@@ -11,8 +11,6 @@ import {
   Shield,
   ArrowRight,
   Loader2,
-  CreditCard,
-  QrCode,
   AlertTriangle,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -41,7 +39,6 @@ export function UpgradeModal({
     setPrevDefaultCycle(defaultCycle);
     setCycle(defaultCycle);
   }
-  const [currency, setCurrency] = useState<"USD" | "INR">("USD");
   const [exchangeRate, setExchangeRate] = useState<number>(86.2);
   const [processing, setProcessing] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -66,17 +63,13 @@ export function UpgradeModal({
   if (!isOpen || !isClient) return null;
 
   const usdBase = cycle === "monthly" ? 19 : 144;
-  const usdGst = +(usdBase * GST_RATE).toFixed(2);
-  const usdTotal = +(usdBase + usdGst).toFixed(2);
-
   const inrBase = Math.round(usdBase * exchangeRate);
   const inrGst = Math.round(inrBase * GST_RATE);
   const inrTotal = inrBase + inrGst;
 
-  const baseDisplay = currency === "USD" ? `$${usdBase}` : `₹${inrBase.toLocaleString("en-IN")}`;
-  const gstDisplay = currency === "USD" ? `$${usdGst.toFixed(2)}` : `₹${inrGst.toLocaleString("en-IN")}`;
-  const totalDisplay =
-    currency === "USD" ? `$${usdTotal.toFixed(2)}` : `₹${inrTotal.toLocaleString("en-IN")}`;
+  const baseDisplay = `₹${inrBase.toLocaleString("en-IN")}`;
+  const gstDisplay = `₹${inrGst.toLocaleString("en-IN")}`;
+  const totalDisplay = `₹${inrTotal.toLocaleString("en-IN")}`;
 
   const handleCheckout = async () => {
     if (!user) {
@@ -89,7 +82,7 @@ export function UpgradeModal({
 
     await initiatePrepVoiceCheckout({
       plan: cycle,
-      currency,
+      currency: "INR",
       user,
       onSuccess: async (updatedUser) => {
         setUserState(updatedUser);
@@ -147,56 +140,28 @@ export function UpgradeModal({
           </p>
         </div>
 
-        {/* Controls */}
-        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div className="space-y-1">
-            <span className="text-[11px] font-semibold text-zinc-400">Billing Cycle</span>
-            <div className="flex rounded-xl border border-white/10 bg-white/[0.04] p-1">
-              <button
-                type="button"
-                onClick={() => setCycle("monthly")}
-                className={`flex-1 rounded-lg py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                  cycle === "monthly" ? "bg-indigo-600 text-white" : "text-zinc-400 hover:text-white"
-                }`}
-              >
-                Monthly ($19)
-              </button>
-              <button
-                type="button"
-                onClick={() => setCycle("yearly")}
-                className={`flex-1 rounded-lg py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                  cycle === "yearly" ? "bg-indigo-600 text-white" : "text-zinc-400 hover:text-white"
-                }`}
-              >
-                Yearly ($12/mo)
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <span className="text-[11px] font-semibold text-zinc-400">Payment Method</span>
-            <div className="flex rounded-xl border border-white/10 bg-white/[0.04] p-1">
-              <button
-                type="button"
-                onClick={() => setCurrency("USD")}
-                className={`flex-1 flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                  currency === "USD" ? "bg-sky-600 text-white" : "text-zinc-400 hover:text-white"
-                }`}
-              >
-                <CreditCard className="h-3.5 w-3.5" />
-                <span>Card (USD)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setCurrency("INR")}
-                className={`flex-1 flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                  currency === "INR" ? "bg-sky-600 text-white" : "text-zinc-400 hover:text-white"
-                }`}
-              >
-                <QrCode className="h-3.5 w-3.5" />
-                <span>UPI (INR)</span>
-              </button>
-            </div>
+        {/* Billing Cycle */}
+        <div className="mt-4 space-y-1">
+          <span className="text-[11px] font-semibold text-zinc-400">Billing Cycle</span>
+          <div className="flex rounded-xl border border-white/10 bg-white/[0.04] p-1">
+            <button
+              type="button"
+              onClick={() => setCycle("monthly")}
+              className={`flex-1 rounded-lg py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                cycle === "monthly" ? "bg-indigo-600 text-white" : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              Monthly ($19)
+            </button>
+            <button
+              type="button"
+              onClick={() => setCycle("yearly")}
+              className={`flex-1 rounded-lg py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                cycle === "yearly" ? "bg-indigo-600 text-white" : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              Yearly ($12/mo)
+            </button>
           </div>
         </div>
 
@@ -283,9 +248,7 @@ export function UpgradeModal({
               ) : (
                 <>
                   <Zap className="h-4 w-4 fill-white" />
-                  <span>
-                    Pay {totalDisplay} with {currency === "INR" ? "UPI" : "Card"}
-                  </span>
+                  <span>Proceed to Pay {totalDisplay}</span>
                   <ArrowRight className="h-4 w-4" />
                 </>
               )}
@@ -295,7 +258,7 @@ export function UpgradeModal({
 
         <div className="mt-2.5 flex items-center justify-center gap-1.5 text-[10px] text-zinc-500">
           <Shield className="h-3 w-3" />
-          <span>Backend HMAC verification &amp; Razorpay order pipeline connected</span>
+          <span>Choose UPI, Cards, Netbanking, Wallets &amp; more in Razorpay Checkout</span>
         </div>
       </div>
     </div>,
