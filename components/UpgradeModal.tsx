@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import {
   X,
   Sparkles,
@@ -22,12 +23,15 @@ interface UpgradeModalProps {
   defaultCycle?: "monthly" | "yearly";
 }
 
+const emptySubscribe = () => () => {};
+
 export function UpgradeModal({
   isOpen,
   onClose,
   defaultCycle = "monthly",
 }: UpgradeModalProps) {
   const { user, setUserState, upgradeToPro } = useAuth();
+  const isClient = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const [cycle, setCycle] = useState<"monthly" | "yearly">(defaultCycle);
   const [currency, setCurrency] = useState<"USD" | "INR">("USD");
   const [exchangeRate, setExchangeRate] = useState<number>(86.2);
@@ -36,6 +40,8 @@ export function UpgradeModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     let active = true;
     apiRequest<{ rate: number }>("/payments/exchange-rate")
       .then((res) => {
@@ -44,10 +50,11 @@ export function UpgradeModal({
       .catch(() => {});
     return () => {
       active = false;
+      document.body.style.overflow = prevOverflow;
     };
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !isClient) return null;
 
   const usdBase = cycle === "monthly" ? 19 : 144;
   const inrBase = Math.round(usdBase * exchangeRate);
@@ -102,41 +109,43 @@ export function UpgradeModal({
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-lg rounded-3xl border border-white/10 bg-[#0d1019] p-6 shadow-2xl text-white max-h-[92vh] overflow-y-auto"
+        role="dialog"
+        aria-modal="true"
+        className="relative w-full max-w-xl rounded-3xl border border-white/10 bg-[#0d1019] p-5 shadow-2xl text-white overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="absolute -top-24 -right-24 h-48 w-48 rounded-full bg-sky-500/20 blur-3xl pointer-events-none" />
+        <div className="absolute -top-24 -right-24 h-44 w-44 rounded-full bg-sky-500/20 blur-3xl pointer-events-none" />
 
         <button
           type="button"
           onClick={onClose}
           aria-label="Close upgrade modal"
-          className="absolute top-4 right-4 rounded-xl p-1.5 text-zinc-400 hover:bg-white/[0.06] hover:text-white transition-colors cursor-pointer"
+          className="absolute top-4 right-4 z-10 rounded-xl p-1.5 text-zinc-400 hover:bg-white/[0.06] hover:text-white transition-colors cursor-pointer"
         >
           <X className="h-5 w-5" />
         </button>
 
         <div className="pr-8">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-0.5 text-[11px] font-semibold text-sky-300 mb-2">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-sky-300 mb-1.5">
             <Sparkles className="h-3 w-3" />
             <span>PrepVoice Pro Studio</span>
           </div>
-          <h3 className="text-2xl font-black tracking-tight text-white">
+          <h3 className="text-xl font-black tracking-tight text-white">
             Unlock Unlimited Voice Coaching
           </h3>
-          <p className="mt-1 text-xs text-zinc-400">
+          <p className="mt-0.5 text-xs text-zinc-400">
             Practice 30-minute FAANG loops, pressure drill-downs, and company-specific scorecards without limits.
           </p>
         </div>
 
         {/* Controls */}
-        <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div className="space-y-1">
             <span className="text-[11px] font-semibold text-zinc-400">Billing Cycle</span>
             <div className="flex rounded-xl border border-white/10 bg-white/[0.04] p-1">
@@ -189,50 +198,52 @@ export function UpgradeModal({
         </div>
 
         {/* Summary Card */}
-        <div className="mt-4 rounded-2xl border border-white/10 bg-white/[0.02] p-4 space-y-3">
-          <div className="flex items-baseline justify-between">
+        <div className="mt-3.5 rounded-2xl border border-white/10 bg-white/[0.02] p-3.5 space-y-2.5">
+          <div className="flex items-baseline justify-between gap-2">
             <div>
-              <span className="text-3xl font-black text-white">{totalDisplay}</span>
+              <span className="text-2xl sm:text-3xl font-black text-white">{totalDisplay}</span>
               <span className="ml-1.5 text-xs text-zinc-400">
                 {cycle === "monthly" ? "/ month" : "/ year"}
                 {currency === "INR" && " (incl. 18% GST)"}
               </span>
             </div>
-            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
+            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300 shrink-0">
               Live Rate ₹{exchangeRate}/$
             </span>
           </div>
 
           {currency === "INR" && (
-            <div className="rounded-xl border border-white/10 bg-black/40 p-2.5 text-[11px] space-y-1">
-              <div className="flex justify-between text-zinc-400">
-                <span>Base Subscription (Forex converted):</span>
-                <span className="text-zinc-200 font-semibold">₹{inrBase.toLocaleString("en-IN")}</span>
-              </div>
-              <div className="flex justify-between text-emerald-400">
-                <span>+ 18% Statutory GST:</span>
-                <span>+₹{inrGst.toLocaleString("en-IN")}</span>
-              </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-[11px]">
+              <span className="text-zinc-400">
+                Base (Forex): <strong className="text-zinc-200">₹{inrBase.toLocaleString("en-IN")}</strong>
+              </span>
+              <span className="text-emerald-400 font-semibold">
+                + 18% GST: +₹{inrGst.toLocaleString("en-IN")}
+              </span>
             </div>
           )}
 
-          <ul className="space-y-2 text-xs text-zinc-300 pt-1">
-            <li className="flex items-center gap-2">
-              <Check className="h-4 w-4 text-sky-400 shrink-0" />
-              <span>Unlimited 30-Min Full Loop AI Voice Interviews</span>
+          <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-[11.5px] text-zinc-300 pt-0.5">
+            <li className="flex items-center gap-1.5">
+              <Check className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+              <span>Unlimited 30-Min AI Voice Loops</span>
             </li>
-            <li className="flex items-center gap-2">
-              <Check className="h-4 w-4 text-sky-400 shrink-0" />
-              <span>Live Barge-In Interruption & High-Pressure Drill-Downs</span>
+            <li className="flex items-center gap-1.5">
+              <Check className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+              <span>Barge-In &amp; Pressure Drill-Downs</span>
             </li>
-            <li className="flex items-center gap-2">
-              <Check className="h-4 w-4 text-sky-400 shrink-0" />
-              <span>Full Acoustic WPM, Latency & Top-1% STAR Rewrites</span>
+            <li className="flex items-center gap-1.5">
+              <Check className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+              <span>Acoustic WPM &amp; Filler Telemetry</span>
+            </li>
+            <li className="flex items-center gap-1.5">
+              <Check className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+              <span>Top-1% STAR Answer Rewrites</span>
             </li>
           </ul>
         </div>
 
-        <div className="mt-5">
+        <div className="mt-4">
           {success ? (
             <div className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-bold text-white">
               <Check className="h-4 w-4" />
@@ -243,7 +254,7 @@ export function UpgradeModal({
               type="button"
               onClick={handleCheckout}
               disabled={processing}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 via-indigo-600 to-purple-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-indigo-600/30 hover:brightness-110 disabled:opacity-60 transition-all cursor-pointer"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 via-indigo-600 to-purple-600 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-600/30 hover:brightness-110 disabled:opacity-60 transition-all cursor-pointer"
             >
               {processing ? (
                 <>
@@ -261,11 +272,12 @@ export function UpgradeModal({
           )}
         </div>
 
-        <div className="mt-3 flex items-center justify-center gap-1.5 text-[10px] text-zinc-500">
+        <div className="mt-2.5 flex items-center justify-center gap-1.5 text-[10px] text-zinc-500">
           <Shield className="h-3 w-3" />
-          <span>Backend HMAC verification & Razorpay order pipeline connected</span>
+          <span>Backend HMAC verification &amp; Razorpay order pipeline connected</span>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
