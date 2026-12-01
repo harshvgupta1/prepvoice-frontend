@@ -247,7 +247,7 @@ export function UpgradeModal({
 
         <div className="mt-2.5 flex items-center justify-center gap-1.5 text-[10px] text-zinc-500">
           <Shield className="h-3 w-3" />
-          <span>Choose UPI, Cards, Netbanking, Wallets &amp; more in Razorpay Checkout</span>
+          <span>Razorpay Secured &bull; Select any payment method inside Checkout</span>
         </div>
       </div>
     </div>,
