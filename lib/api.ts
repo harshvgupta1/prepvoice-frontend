@@ -1,8 +1,8 @@
 export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5001/api";
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5001/api/prepvoice";
 
 export const WS_INTERVIEW_URL =
-  process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:5001/ws/interview";
+  process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:5001/ws/prepvoice/interview";
 
 export const TOKEN_KEY = "prepvoice_token";
 

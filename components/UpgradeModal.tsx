@@ -52,7 +52,7 @@ export function UpgradeModal({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     let active = true;
-    apiRequest<{ rate: number }>("/payments/exchange-rate")
+    apiRequest<{ rate: number }>("/billing/exchange-rate")
       .then((res) => {
         if (active && res?.rate) setExchangeRate(Number(res.rate));
       })

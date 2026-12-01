@@ -104,7 +104,7 @@ export async function initiatePrepVoiceCheckout({
 
   let orderData: CreateOrderResponse;
   try {
-    orderData = await apiRequest<CreateOrderResponse>("/payment/create-order", {
+    orderData = await apiRequest<CreateOrderResponse>("/billing/create-order", {
       method: "POST",
       body: JSON.stringify({
         plan,
@@ -146,7 +146,7 @@ export async function initiatePrepVoiceCheckout({
     },
     handler: async (response: RazorpayHandlerResponse) => {
       try {
-        const verifyRes = await apiRequest<VerifyPaymentResponse>("/payment/verify", {
+        const verifyRes = await apiRequest<VerifyPaymentResponse>("/billing/verify", {
           method: "POST",
           body: JSON.stringify({
             razorpay_order_id: response.razorpay_order_id,
