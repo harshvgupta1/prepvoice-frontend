@@ -72,6 +72,8 @@ interface CreateOrderResponse {
   orderId: string;
   amount: number;
   currency: string;
+  displayCurrency?: string;
+  displayAmount?: string;
   keyId?: string;
   label?: string;
 }
@@ -126,7 +128,9 @@ export async function initiatePrepVoiceCheckout({
   const options: Record<string, unknown> = {
     key: orderData.keyId,
     amount: orderData.amount,
-    currency: orderData.currency || currency,
+    currency: orderData.currency || "INR",
+    display_currency: orderData.displayCurrency || "USD",
+    ...(orderData.displayAmount ? { display_amount: orderData.displayAmount } : {}),
     name: "PrepVoice Pro Studio",
     description:
       orderData.label ||
