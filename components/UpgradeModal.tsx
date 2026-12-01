@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import {
   X,
   Sparkles,
@@ -12,10 +13,11 @@ import {
   Loader2,
   CreditCard,
   QrCode,
+  AlertTriangle,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { apiRequest } from "@/lib/api";
-import { User } from "@/types";
+import { initiatePrepVoiceCheckout } from "@/lib/razorpay";
 
 interface UpgradeModalProps {
   isOpen: boolean;
@@ -23,6 +25,7 @@ interface UpgradeModalProps {
   defaultCycle?: "monthly" | "yearly";
 }
 
+const GST_RATE = 0.18;
 const emptySubscribe = () => () => {};
 
 export function UpgradeModal({
@@ -30,13 +33,19 @@ export function UpgradeModal({
   onClose,
   defaultCycle = "monthly",
 }: UpgradeModalProps) {
-  const { user, setUserState, upgradeToPro } = useAuth();
+  const { user, setUserState, refreshUser } = useAuth();
   const isClient = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const [prevDefaultCycle, setPrevDefaultCycle] = useState(defaultCycle);
   const [cycle, setCycle] = useState<"monthly" | "yearly">(defaultCycle);
+  if (prevDefaultCycle !== defaultCycle) {
+    setPrevDefaultCycle(defaultCycle);
+    setCycle(defaultCycle);
+  }
   const [currency, setCurrency] = useState<"USD" | "INR">("USD");
   const [exchangeRate, setExchangeRate] = useState<number>(86.2);
   const [processing, setProcessing] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -57,56 +66,50 @@ export function UpgradeModal({
   if (!isOpen || !isClient) return null;
 
   const usdBase = cycle === "monthly" ? 19 : 144;
+  const usdGst = +(usdBase * GST_RATE).toFixed(2);
+  const usdTotal = +(usdBase + usdGst).toFixed(2);
+
   const inrBase = Math.round(usdBase * exchangeRate);
-  const inrGst = Math.round(inrBase * 0.18);
+  const inrGst = Math.round(inrBase * GST_RATE);
   const inrTotal = inrBase + inrGst;
 
+  const baseDisplay = currency === "USD" ? `$${usdBase}` : `₹${inrBase.toLocaleString("en-IN")}`;
+  const gstDisplay = currency === "USD" ? `$${usdGst.toFixed(2)}` : `₹${inrGst.toLocaleString("en-IN")}`;
   const totalDisplay =
-    currency === "USD" ? `$${usdBase}` : `₹${inrTotal.toLocaleString("en-IN")}`;
+    currency === "USD" ? `$${usdTotal.toFixed(2)}` : `₹${inrTotal.toLocaleString("en-IN")}`;
 
   const handleCheckout = async () => {
-    setProcessing(true);
-    try {
-      if (user) {
-        try {
-          await apiRequest("/payment/create-order", {
-            method: "POST",
-            body: JSON.stringify({
-              plan: cycle,
-              currency,
-              paymentMethod: currency === "INR" ? "upi" : "card",
-            }),
-          });
-        } catch {
-          // Order log is optional during sandbox preview if Razorpay order creation skips
-        }
-
-        const upgradeRes = await apiRequest<{
-          success: boolean;
-          user: User;
-        }>("/auth/upgrade", {
-          method: "POST",
-          body: JSON.stringify({ plan: "pro" }),
-        });
-
-        if (upgradeRes?.user) {
-          setUserState(upgradeRes.user);
-        } else {
-          await upgradeToPro();
-        }
-      } else {
-        await upgradeToPro();
-      }
-    } catch {
-      await upgradeToPro();
-    } finally {
-      setProcessing(false);
-      setSuccess(true);
-      setTimeout(() => {
-        setSuccess(false);
-        onClose();
-      }, 1200);
+    if (!user) {
+      setErrorMessage("Please sign in first before upgrading.");
+      return;
     }
+
+    setProcessing(true);
+    setErrorMessage(null);
+
+    await initiatePrepVoiceCheckout({
+      plan: cycle,
+      currency,
+      user,
+      onSuccess: async (updatedUser) => {
+        setUserState(updatedUser);
+        await refreshUser();
+        setProcessing(false);
+        setSuccess(true);
+        setTimeout(() => {
+          setSuccess(false);
+          onClose();
+        }, 1500);
+      },
+      onError: (msg) => {
+        setProcessing(false);
+        setErrorMessage(msg);
+      },
+      onDismiss: () => {
+        setProcessing(false);
+        setErrorMessage("Checkout closed before payment completed. Your plan was not changed.");
+      },
+    });
   };
 
   return createPortal(
@@ -203,8 +206,7 @@ export function UpgradeModal({
             <div>
               <span className="text-2xl sm:text-3xl font-black text-white">{totalDisplay}</span>
               <span className="ml-1.5 text-xs text-zinc-400">
-                {cycle === "monthly" ? "/ month" : "/ year"}
-                {currency === "INR" && " (incl. 18% GST)"}
+                {cycle === "monthly" ? "/ month" : "/ year"} (incl. 18% GST)
               </span>
             </div>
             <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300 shrink-0">
@@ -212,16 +214,17 @@ export function UpgradeModal({
             </span>
           </div>
 
-          {currency === "INR" && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-[11px]">
-              <span className="text-zinc-400">
-                Base (Forex): <strong className="text-zinc-200">₹{inrBase.toLocaleString("en-IN")}</strong>
-              </span>
-              <span className="text-emerald-400 font-semibold">
-                + 18% GST: +₹{inrGst.toLocaleString("en-IN")}
-              </span>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/40 px-3 py-1.5 text-[11px]">
+            <span className="text-zinc-400">
+              Base: <strong className="text-zinc-200">{baseDisplay}</strong>
+            </span>
+            <span className="text-emerald-400 font-semibold">
+              +18% GST: +{gstDisplay}
+            </span>
+            <span className="font-bold text-sky-300">
+              Total: {totalDisplay}
+            </span>
+          </div>
 
           <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-[11.5px] text-zinc-300 pt-0.5">
             <li className="flex items-center gap-1.5">
@@ -243,12 +246,28 @@ export function UpgradeModal({
           </ul>
         </div>
 
+        {errorMessage && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+        )}
+
         <div className="mt-4">
           {success ? (
             <div className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-bold text-white">
               <Check className="h-4 w-4" />
-              <span>PrepVoice Pro Activated!</span>
+              <span>Payment Verified! PrepVoice Pro Activated</span>
             </div>
+          ) : !user ? (
+            <Link
+              href="/login?redirect=/pricing"
+              onClick={onClose}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 via-indigo-600 to-purple-600 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-600/30 hover:brightness-110 transition-all"
+            >
+              <span>Sign In to Upgrade to Pro</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
           ) : (
             <button
               type="button"
@@ -259,12 +278,14 @@ export function UpgradeModal({
               {processing ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Verifying with Backend...</span>
+                  <span>Opening Razorpay Checkout...</span>
                 </>
               ) : (
                 <>
                   <Zap className="h-4 w-4 fill-white" />
-                  <span>Activate Pro ({totalDisplay})</span>
+                  <span>
+                    Pay {totalDisplay} with {currency === "INR" ? "UPI" : "Card"}
+                  </span>
                   <ArrowRight className="h-4 w-4" />
                 </>
               )}
