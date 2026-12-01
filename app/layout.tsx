@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import { AuthProvider } from "@/context/AuthContext";
+import { Providers } from "@/components/Providers";
 import { Navbar } from "@/components/Navbar";
 
 const geistSans = Geist({
@@ -32,7 +32,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <div className="fixed inset-0 pointer-events-none z-0 bg-acoustic-grid opacity-70" />
         <div className="fixed -top-40 left-1/2 -translate-x-1/2 w-[1050px] h-[520px] studio-glow-top pointer-events-none z-0" />
 
-        <AuthProvider>
+        <Providers>
           <Navbar />
           <main className="flex-1 relative z-10">{children}</main>
           <footer className="relative z-10 border-t border-white/10 bg-[#07080d]/85 backdrop-blur-md py-7 no-print">
@@ -58,7 +58,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <div>© 2026 PrepVoice. Speak with Conviction.</div>
             </div>
           </footer>
-        </AuthProvider>
+        </Providers>
       </body>
     </html>
   );

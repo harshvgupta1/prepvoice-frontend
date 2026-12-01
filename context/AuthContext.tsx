@@ -1,15 +1,16 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { User } from "@/types";
 import { apiRequest, getAuthToken, setAuthToken } from "@/lib/api";
 
 interface AuthContextType {
   user: User | null;
   loading: boolean;
+  loginWithGoogleCredential: (credential: string) => Promise<boolean>;
   loginWithEmail: (email: string, name?: string, password?: string) => Promise<boolean>;
   registerWithEmail: (email: string, name?: string, password?: string) => Promise<boolean>;
-  loginWithDemoAccount: () => Promise<boolean>;
   logout: () => void;
   setUserState: (next: User | null, token?: string | null) => void;
   upgradeToPro: () => Promise<void>;
@@ -20,9 +21,21 @@ const AUTH_STORAGE_KEY = "prepvoice_user";
 const LOGIN_TIME_KEY = "prepvoice_login_at";
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24-hour absolute session expiry
 
+function isJwtExpired(token: string): boolean {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+    const payload = JSON.parse(atob(parts[1]));
+    return Boolean(payload.exp && Date.now() >= payload.exp * 1000);
+  } catch {
+    return false;
+  }
+}
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -49,9 +62,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const loginAt = Number(localStorage.getItem(LOGIN_TIME_KEY) || "0");
         const token = getAuthToken();
 
-        if (savedUser && loginAt > 0 && Date.now() - loginAt > SESSION_TTL_MS) {
+        const over24h = loginAt > 0 && Date.now() - loginAt >= SESSION_TTL_MS;
+        const jwtExpired = token ? isJwtExpired(token) : false;
+
+        if (savedUser && (over24h || jwtExpired)) {
           persistUser(null);
           if (active) setLoading(false);
+          if (typeof window !== "undefined") {
+            const p = window.location.pathname;
+            if (!p.includes("/login") && !p.includes("/signup")) {
+              router.push(`/login?expired=true&redirect=${encodeURIComponent(p)}`);
+            }
+          }
           return;
         }
 
@@ -63,7 +85,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(res.user));
             }
           } catch {
-            // If backend is unreachable, keep valid cached user; if explicit 401, clear
             if (savedUser && active) {
               setUser(JSON.parse(savedUser));
             }
@@ -79,7 +100,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       active = false;
       clearTimeout(timer);
     };
-  }, []);
+  }, [router]);
+
+  const loginWithGoogleCredential = async (credential: string): Promise<boolean> => {
+    try {
+      const res = await apiRequest<{ token: string; user: User }>("/auth/google", {
+        method: "POST",
+        body: JSON.stringify({ credential }),
+      });
+      if (res?.token && res?.user) {
+        persistUser(res.user, res.token);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  };
 
   const loginWithEmail = async (
     email: string,
@@ -136,27 +173,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const loginWithDemoAccount = async (): Promise<boolean> => {
-    try {
-      const res = await apiRequest<{ token: string; user: User }>("/auth/demo", {
-        method: "POST",
-      });
-      persistUser(res.user, res.token);
-      return true;
-    } catch {
-      persistUser({
-        id: "usr-demo-pro",
-        name: "Alex Morgan",
-        email: "alex@prepvoice.ai",
-        plan: "pro",
-        freeSessionsUsed: 0,
-        freeSessionsLimit: 999,
-        proExpiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-      });
-      return true;
-    }
-  };
-
   const logout = () => {
     persistUser(null);
   };
@@ -190,9 +206,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         loading,
+        loginWithGoogleCredential,
         loginWithEmail,
         registerWithEmail,
-        loginWithDemoAccount,
         logout,
         setUserState: persistUser,
         upgradeToPro,

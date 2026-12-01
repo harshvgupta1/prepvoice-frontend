@@ -110,9 +110,18 @@ export function Navbar() {
                   href="/dashboard"
                   className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] pl-1.5 pr-3 py-1 hover:border-white/20 transition-colors"
                 >
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-tr from-sky-500 to-indigo-600 text-[11px] font-bold text-white">
-                    {user.name.charAt(0).toUpperCase()}
-                  </span>
+                  {user.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={user.avatarUrl}
+                      alt={user.name}
+                      className="h-6 w-6 rounded-full object-cover ring-1 ring-white/20"
+                    />
+                  ) : (
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-tr from-sky-500 to-indigo-600 text-[11px] font-bold text-white">
+                      {user.name.charAt(0).toUpperCase()}
+                    </span>
+                  )}
                   <span className="hidden lg:inline text-xs font-semibold text-zinc-200 max-w-[100px] truncate">
                     {user.name.split(" ")[0]}
                   </span>
