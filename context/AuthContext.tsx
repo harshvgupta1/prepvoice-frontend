@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { User } from "@/types";
 import { apiRequest, getAuthToken, setAuthToken } from "@/lib/api";
@@ -44,7 +44,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const persistUser = (nextUser: User | null, token?: string | null) => {
+  const persistUser = useCallback((nextUser: User | null, token?: string | null) => {
     setUser(nextUser);
     try {
       if (nextUser) {
@@ -57,7 +57,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAuthToken(null);
       }
     } catch {}
-  };
+  }, []);
+
+  const triggerExpiredLogout = useCallback(() => {
+    persistUser(null);
+    if (typeof window !== "undefined") {
+      const p = window.location.pathname;
+      if (!p.includes("/login") && !p.includes("/signup")) {
+        router.push(`/login?expired=true&redirect=${encodeURIComponent(p)}`);
+      }
+    }
+  }, [persistUser, router]);
+
+  useEffect(() => {
+    const onExpired = () => {
+      triggerExpiredLogout();
+    };
+    window.addEventListener("session-expired", onExpired);
+    return () => window.removeEventListener("session-expired", onExpired);
+  }, [triggerExpiredLogout]);
+
+  // Active 24-hour background session watchdog (logs user out automatically even if tab stays open)
+  useEffect(() => {
+    if (!user) return;
+    const interval = setInterval(() => {
+      try {
+        const loginAt = Number(localStorage.getItem(LOGIN_TIME_KEY) || "0");
+        const token = getAuthToken();
+        const over24h = loginAt > 0 && Date.now() - loginAt >= SESSION_TTL_MS;
+        const jwtExpired = token ? isJwtExpired(token) : false;
+        if (over24h || jwtExpired) {
+          triggerExpiredLogout();
+        }
+      } catch {}
+    }, 15000);
+    return () => clearInterval(interval);
+  }, [user, triggerExpiredLogout]);
 
   useEffect(() => {
     let active = true;
@@ -71,14 +106,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const jwtExpired = token ? isJwtExpired(token) : false;
 
         if (savedUser && (over24h || jwtExpired)) {
-          persistUser(null);
           if (active) setLoading(false);
-          if (typeof window !== "undefined") {
-            const p = window.location.pathname;
-            if (!p.includes("/login") && !p.includes("/signup")) {
-              router.push(`/login?expired=true&redirect=${encodeURIComponent(p)}`);
-            }
-          }
+          triggerExpiredLogout();
           return;
         }
 
@@ -90,7 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(res.user));
             }
           } catch {
-            if (savedUser && active) {
+            if (savedUser && active && getAuthToken()) {
               setUser(JSON.parse(savedUser));
             }
           }
@@ -105,7 +134,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       active = false;
       clearTimeout(timer);
     };
-  }, [router]);
+  }, [triggerExpiredLogout]);
 
   const loginWithGoogleCredential = async (credential: string): Promise<boolean> => {
     try {

@@ -47,6 +47,12 @@ export async function apiRequest<T>(
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      if (typeof window !== "undefined" && res.status === 401 && (token || data.sessionExpired)) {
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem("prepvoice_user");
+        localStorage.removeItem("prepvoice_login_at");
+        window.dispatchEvent(new CustomEvent("session-expired"));
+      }
       throw new Error(data.error || `Request failed with status ${res.status}`);
     }
     return data as T;
