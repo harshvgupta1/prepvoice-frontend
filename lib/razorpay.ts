@@ -60,7 +60,7 @@ export function loadRazorpayScript(): Promise<boolean> {
 
 interface InitiatePrepVoiceCheckoutParams {
   plan: "monthly" | "yearly";
-  currency?: "USD";
+  currency?: "USD" | "INR";
   user: User;
   onSuccess: (updatedUser: User) => void;
   onError: (message: string) => void;

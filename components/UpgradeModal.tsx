@@ -14,6 +14,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { apiRequest } from "@/lib/api";
 import { initiatePrepVoiceCheckout } from "@/lib/razorpay";
 
 interface UpgradeModalProps {
@@ -24,6 +25,18 @@ interface UpgradeModalProps {
 
 const GST_RATE = 0.18;
 const emptySubscribe = () => () => {};
+
+function detectDefaultCurrency(): "INR" | "USD" {
+  if (typeof window === "undefined") return "USD";
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    const lang = navigator.language || "";
+    if (tz.includes("Kolkata") || tz.includes("Calcutta") || lang.endsWith("-IN")) {
+      return "INR";
+    }
+  } catch {}
+  return "USD";
+}
 
 export function UpgradeModal({
   isOpen,
@@ -38,6 +51,8 @@ export function UpgradeModal({
     setPrevDefaultCycle(defaultCycle);
     setCycle(defaultCycle);
   }
+  const [currency, setCurrency] = useState<"USD" | "INR">(detectDefaultCurrency);
+  const [exchangeRate, setExchangeRate] = useState<number>(86.5);
   const [processing, setProcessing] = useState(false);
   const [success, setSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -46,7 +61,14 @@ export function UpgradeModal({
     if (!isOpen) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    let active = true;
+    apiRequest<{ rate: number }>("/billing/exchange-rate")
+      .then((res) => {
+        if (active && res?.rate) setExchangeRate(Number(res.rate));
+      })
+      .catch(() => {});
     return () => {
+      active = false;
       document.body.style.overflow = prevOverflow;
     };
   }, [isOpen]);
@@ -57,9 +79,14 @@ export function UpgradeModal({
   const usdGst = +(usdBase * GST_RATE).toFixed(2);
   const usdTotal = +(usdBase + usdGst).toFixed(2);
 
-  const baseDisplay = `$${usdBase.toFixed(2)}`;
-  const gstDisplay = `$${usdGst.toFixed(2)}`;
-  const totalDisplay = `$${usdTotal.toFixed(2)}`;
+  const inrBase = Math.round(usdBase * exchangeRate);
+  const inrGst = Math.round(inrBase * GST_RATE);
+  const inrTotal = inrBase + inrGst;
+
+  const baseDisplay = currency === "INR" ? `₹${inrBase.toLocaleString("en-IN")}` : `$${usdBase.toFixed(2)}`;
+  const gstDisplay = currency === "INR" ? `₹${inrGst.toLocaleString("en-IN")}` : `$${usdGst.toFixed(2)}`;
+  const totalDisplay =
+    currency === "INR" ? `₹${inrTotal.toLocaleString("en-IN")}` : `$${usdTotal.toFixed(2)}`;
 
   const handleCheckout = async () => {
     if (!user) {
@@ -72,7 +99,7 @@ export function UpgradeModal({
 
     await initiatePrepVoiceCheckout({
       plan: cycle,
-      currency: "USD",
+      currency,
       user,
       onSuccess: async (updatedUser) => {
         setUserState(updatedUser);
@@ -129,28 +156,54 @@ export function UpgradeModal({
           </p>
         </div>
 
-        {/* Billing Cycle */}
-        <div className="mt-4 space-y-1">
-          <span className="text-[11px] font-semibold text-zinc-400">Billing Cycle</span>
-          <div className="flex rounded-xl border border-white/10 bg-white/[0.04] p-1">
-            <button
-              type="button"
-              onClick={() => setCycle("monthly")}
-              className={`flex-1 rounded-lg py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                cycle === "monthly" ? "bg-indigo-600 text-white" : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              Monthly ($19)
-            </button>
-            <button
-              type="button"
-              onClick={() => setCycle("yearly")}
-              className={`flex-1 rounded-lg py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                cycle === "yearly" ? "bg-indigo-600 text-white" : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              Yearly ($12/mo)
-            </button>
+        {/* Billing Cycle & Currency */}
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="space-y-1">
+            <span className="text-[11px] font-semibold text-zinc-400">Billing Cycle</span>
+            <div className="flex rounded-xl border border-white/10 bg-white/[0.04] p-1">
+              <button
+                type="button"
+                onClick={() => setCycle("monthly")}
+                className={`flex-1 rounded-lg py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  cycle === "monthly" ? "bg-indigo-600 text-white" : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                Monthly ($19)
+              </button>
+              <button
+                type="button"
+                onClick={() => setCycle("yearly")}
+                className={`flex-1 rounded-lg py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  cycle === "yearly" ? "bg-indigo-600 text-white" : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                Yearly ($12/mo)
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <span className="text-[11px] font-semibold text-zinc-400">Currency</span>
+            <div className="flex rounded-xl border border-white/10 bg-white/[0.04] p-1">
+              <button
+                type="button"
+                onClick={() => setCurrency("INR")}
+                className={`flex-1 rounded-lg py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  currency === "INR" ? "bg-sky-600 text-white" : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                ₹ INR (All Options)
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrency("USD")}
+                className={`flex-1 rounded-lg py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                  currency === "USD" ? "bg-sky-600 text-white" : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                $ USD (Global Card)
+              </button>
+            </div>
           </div>
         </div>
 
@@ -247,7 +300,11 @@ export function UpgradeModal({
 
         <div className="mt-2.5 flex items-center justify-center gap-1.5 text-[10px] text-zinc-500">
           <Shield className="h-3 w-3" />
-          <span>Razorpay Secured &bull; Select any payment method inside Checkout</span>
+          <span>
+            {currency === "INR"
+              ? "Razorpay Secured • Netbanking, Wallets, Pay Later, Cards & UPI supported"
+              : "Razorpay Secured • Global Credit & Debit Cards supported in USD"}
+          </span>
         </div>
       </div>
     </div>,
